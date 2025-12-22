@@ -1,0 +1,23 @@
+# Xcode
+.DS_Store
+*.xcodeproj/
+*.xcworkspace/
+build/
+.build/
+*.swiftpm/
+
+# Swift Package Manager
+.swiftpm/
+.package.resolved
+
+# Temporary files
+*.tmp
+*.log
+
+# IDE
+.vscode/
+.idea/
+
+# macOS
+.DS_Store
+Thumbs.db
