@@ -62,25 +62,7 @@ class AudioDeviceManager: ObservableObject {
 
   private var deviceChangeCallback: AudioObjectPropertyListenerProc?
   private var defaultOutputCallback: AudioObjectPropertyListenerProc?
-  private var blackholeVolumeCallback: AudioObjectPropertyListenerProc?
   private var refreshTimer: Timer?
-
-  // For tracking BlackHole volume changes
-  private var blackholeDeviceId: AudioDeviceID = 0
-  private var lastBlackholeVolume: Float32 = 0
-  private var volumeChangeHandler: ((VolumeChangeDirection) -> Void)?
-  private var isUpdatingFromSlider = false  // ← 新增：防止 slider 调整触发监听
-
-  enum VolumeChangeDirection {
-    case up
-    case down
-  }
-
-  // Expose handler setter for VolumeControlApp
-  func onVolumeChange(_ handler: @escaping (VolumeChangeDirection) -> Void) {
-    volumeChangeHandler = handler
-  }
-
 
   init() {
     refreshDevices()
@@ -107,13 +89,11 @@ class AudioDeviceManager: ObservableObject {
     // Start monitoring device changes
     startMonitoringDeviceChanges()
     startMonitoringDefaultOutputDevice()
-    startMonitoringBlackholeVolume()
   }
 
   deinit {
     stopMonitoringDeviceChanges()
     stopMonitoringDefaultOutputDevice()
-    stopMonitoringBlackholeVolume()
     refreshTimer?.invalidate()
   }
 
@@ -271,162 +251,6 @@ class AudioDeviceManager: ObservableObject {
     }
   }
 
-  // MARK: - BlackHole Volume Monitoring
-
-  func startMonitoringBlackholeVolume() {
-    // Find BlackHole 2ch device
-    let allDevices = getAllDevices()
-
-    for deviceId in allDevices {
-      let deviceName = getDeviceName(deviceId)
-      if deviceName.contains("BlackHole") {
-        blackholeDeviceId = deviceId
-        print("✅ Found BlackHole device: \(deviceName) (ID: \(deviceId))")
-
-        // Set BlackHole as default output device so volume keys control it
-        let result = setDefaultOutputDevice(deviceId)
-        switch result {
-        case .success():
-          print("✅ BlackHole set as default output device")
-        case .failure(let error):
-          print("❌ Failed to set BlackHole as default: \(error)")
-        }
-
-        // Set initial volume
-        updateLastBlackholeVolume()
-
-        // Monitor volume changes
-        var volumeAddress = AudioObjectPropertyAddress(
-          mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
-          mScope: kAudioDevicePropertyScopeOutput,
-          mElement: kAudioObjectPropertyElementMain
-        )
-
-        let callback: AudioObjectPropertyListenerProc = {
-          (objectID, numAddresses, addresses, clientData) in
-          guard let clientData = clientData else { return noErr }
-
-          let manager = Unmanaged<AudioDeviceManager>
-                          .fromOpaque(clientData)
-                          .takeUnretainedValue()
-
-          DispatchQueue.main.async {
-            manager.handleBlackholeVolumeChange()
-          }
-
-          return noErr
-        }
-
-        blackholeVolumeCallback = callback
-        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
-
-        let status = AudioObjectAddPropertyListener(
-          AudioObjectID(blackholeDeviceId),
-          &volumeAddress,
-          callback,
-          selfPtr
-        )
-
-        if status == noErr {
-          print("✅ BlackHole volume monitoring started")
-        } else {
-          print("❌ Failed to add BlackHole volume listener")
-        }
-
-        break
-      }
-    }
-
-    if blackholeDeviceId == 0 {
-      print("❌ BlackHole device not found!")
-    }
-  }
-
-  func stopMonitoringBlackholeVolume() {
-    guard let callback = blackholeVolumeCallback else { return }
-    guard blackholeDeviceId != 0 else { return }
-
-    var volumeAddress = AudioObjectPropertyAddress(
-      mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
-      mScope: kAudioDevicePropertyScopeOutput,
-      mElement: kAudioObjectPropertyElementMain
-    )
-
-    let selfPtr = Unmanaged.passUnretained(self).toOpaque()
-    let status = AudioObjectRemovePropertyListener(
-      AudioObjectID(blackholeDeviceId),
-      &volumeAddress,
-      callback,
-      selfPtr
-    )
-  }
-
-  private func updateLastBlackholeVolume() {
-    guard blackholeDeviceId != 0 else { return }
-
-    var address = AudioObjectPropertyAddress(
-      mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
-      mScope: kAudioDevicePropertyScopeOutput,
-      mElement: kAudioObjectPropertyElementMain
-    )
-
-    var volume: Float32 = 0
-    var size = UInt32(MemoryLayout<Float32>.size)
-
-    let status = AudioObjectGetPropertyData(
-      AudioObjectID(blackholeDeviceId),
-      &address,
-      0,
-      nil,
-      &size,
-      &volume
-    )
-
-    if status == noErr {
-      lastBlackholeVolume = volume
-    }
-  }
-
-  private func handleBlackholeVolumeChange() {
-    guard blackholeDeviceId != 0 else { return }
-
-    // 如果是 slider 在更新，忽略这次变化
-    if isUpdatingFromSlider {
-      print("⏭️  BlackHole volume changed but isUpdatingFromSlider=true, ignoring")
-      return
-    }
-
-    var address = AudioObjectPropertyAddress(
-      mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
-      mScope: kAudioDevicePropertyScopeOutput,
-      mElement: kAudioObjectPropertyElementMain
-    )
-
-    var currentVolume: Float32 = 0
-    var size = UInt32(MemoryLayout<Float32>.size)
-
-    let status = AudioObjectGetPropertyData(
-      AudioObjectID(blackholeDeviceId),
-      &address,
-      0,
-      nil,
-      &size,
-      &currentVolume
-    )
-
-    guard status == noErr else { return }
-
-    // Detect volume change direction
-    let direction: VolumeChangeDirection = currentVolume > lastBlackholeVolume ? .up : .down
-
-    // Update last volume
-    lastBlackholeVolume = currentVolume
-
-    print("🎚️  BlackHole volume changed: \(direction == .up ? "UP" : "DOWN")")
-
-    // Call the handler
-    volumeChangeHandler?(direction)
-  }
 
   func scheduleRefresh() {
     refreshTimer?.invalidate()
@@ -577,9 +401,6 @@ class AudioDeviceManager: ObservableObject {
 
     print("🔊 setGroupVolume: \(groupName) to \(targetPct)%, devices: \(group.deviceIds.count)")
 
-    // 设置标记，告诉 BlackHole 监听器我们在更新，不要触发监听
-    isUpdatingFromSlider = true
-
     let clampedTarget = clamp(targetPct, 0, 100)
     let scalar = Float32(clampedTarget) / 100.0
 
@@ -627,9 +448,6 @@ class AudioDeviceManager: ObservableObject {
 
     refreshDevices()
     print("✓ setGroupVolume complete: \(successCount) success, \(failureCount) failed")
-
-    // 清除标记，恢复正常的 BlackHole 监听
-    isUpdatingFromSlider = false
 
     // 只要至少设置了一个设备就算成功
     return successCount > 0 ? .success(()) : .failure(.operationFailed("No devices could be set"))

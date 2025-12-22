@@ -16,7 +16,6 @@ struct VolumeControlApp: App {
           .padding(0)
           .onAppear {
             startVolumeTimer()
-            setupBlackholeVolumeHandler()
           }
           .onDisappear {
             stopVolumeTimer()
@@ -56,32 +55,6 @@ struct VolumeControlApp: App {
   private func stopVolumeTimer() {
     volumeUpdateTimer?.invalidate()
     volumeUpdateTimer = nil
-  }
-
-  private func setupBlackholeVolumeHandler() {
-    audioManager.onVolumeChange { direction in
-      self.handleBlackholeVolumeChange(direction: direction)
-    }
-  }
-
-  private func handleBlackholeVolumeChange(direction: AudioDeviceManager.VolumeChangeDirection) {
-    guard let selectedGroup = audioManager.selectedGroup,
-          let currentVol = audioManager.getGroupMaxVolume(selectedGroup) else {
-      return
-    }
-
-    let step = 10  // 固定每次增/减 10%
-    let newVol: Int
-
-    switch direction {
-    case .up:
-      newVol = min(100, currentVol + step)
-    case .down:
-      newVol = max(0, currentVol - step)
-    }
-
-    print("🎚️  Volume key: \(direction == .up ? "UP" : "DOWN") \(currentVol)% → \(newVol)%")
-    _ = audioManager.setGroupVolume(groupName: selectedGroup, targetPct: newVol)
   }
 
   private func updateDefaultVolume() {
