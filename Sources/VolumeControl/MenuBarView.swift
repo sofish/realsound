@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import ServiceManagement
 
 struct MenuBarView: View {
   @ObservedObject var audioManager: AudioDeviceManager
@@ -9,6 +10,7 @@ struct MenuBarView: View {
   @State private var showCreateMode = false
   @State private var newGroupName = ""
   @State private var createError: String?
+  @State private var launchAtStartup = false
   @FocusState private var isInputFocused: Bool
 
   var selectedGroupMaxVolume: Int? {
@@ -234,7 +236,11 @@ struct MenuBarView: View {
         .onAppear {
           groupVolume = Double(selectedGroupMaxVolume ?? 50)
         }
-        .onChange(of: audioManager.selectedGroup) { _ in
+        .onChange(of: audioManager.selectedGroup) {
+          groupVolume = Double(selectedGroupMaxVolume ?? 50)
+        }
+        .onChange(of: audioManager.devices) {
+          // Update groupVolume when devices change (e.g., from volume keys)
           groupVolume = Double(selectedGroupMaxVolume ?? 50)
         }
       }
@@ -276,41 +282,59 @@ struct MenuBarView: View {
         }
       }
 
-      // Quit Button
+      // Footer
       Divider()
         .padding(.vertical, 8)
 
       HStack(spacing: 8) {
-        Button(action: { openAudioMIDISetup() }) {
+        // Left: Launch at startup toggle
+        Button(action: { toggleLaunchAtStartup() }) {
           HStack(spacing: 4) {
-            Image(systemName: "waveform.circle")
+            Image(systemName: launchAtStartup ? "checkmark.circle.fill" : "circle")
               .font(.system(size: 12))
-            Text("Setup")
+            Text("Start with OS")
               .font(.caption)
           }
-          .foregroundColor(.blue)
+          .foregroundColor(launchAtStartup ? .blue : .gray)
         }
         .buttonStyle(PlainButtonStyle())
 
         Spacer()
 
-        Button(action: { NSApplication.shared.terminate(nil) }) {
-          HStack {
-            Image(systemName: "power")
-              .font(.system(size: 12))
-            Text("Quit")
-              .font(.caption)
+        // Right: Setup and Quit
+        HStack(spacing: 8) {
+          Button(action: { openAudioMIDISetup() }) {
+            HStack(spacing: 4) {
+              Image(systemName: "waveform.circle")
+                .font(.system(size: 12))
+              Text("Setup")
+                .font(.caption)
+            }
+            .foregroundColor(.blue)
           }
-          .foregroundColor(.red)
+          .buttonStyle(PlainButtonStyle())
+
+          Button(action: { NSApplication.shared.terminate(nil) }) {
+            HStack {
+              Image(systemName: "power")
+                .font(.system(size: 12))
+              Text("Quit")
+                .font(.caption)
+            }
+            .foregroundColor(.red)
+          }
+          .buttonStyle(PlainButtonStyle())
         }
-        .buttonStyle(PlainButtonStyle())
       }
       .padding(.horizontal, 12)
       .padding(.bottom, 12)
     }
     .frame(width: 340)
     .background(.ultraThinMaterial)
-    .onChange(of: showCreateMode) { newValue in
+    .onAppear {
+      loadLaunchAtStartupState()
+    }
+    .onChange(of: showCreateMode) { oldValue, newValue in
       if newValue {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
           isInputFocused = true
@@ -346,6 +370,38 @@ struct MenuBarView: View {
     process.arguments = ["-c", "open -a \"Audio MIDI Setup\""]
     try? process.run()
   }
+
+  private func toggleLaunchAtStartup() {
+    launchAtStartup.toggle()
+    setLaunchAtStartup(launchAtStartup)
+  }
+
+  private func setLaunchAtStartup(_ enabled: Bool) {
+    if enabled {
+      do {
+        try SMAppService.mainApp.register()
+        print("[Launch] App registered for launch at startup")
+      } catch {
+        print("[Launch] Failed to register: \(error)")
+        launchAtStartup = false
+      }
+    } else {
+      do {
+        try SMAppService.mainApp.unregister()
+        print("[Launch] App unregistered from launch at startup")
+      } catch {
+        print("[Launch] Failed to unregister: \(error)")
+        launchAtStartup = true
+      }
+    }
+  }
+
+  private func loadLaunchAtStartupState() {
+    // Check if app is registered for launch at startup
+    if #available(macOS 13.0, *) {
+      launchAtStartup = SMAppService.mainApp.status == .enabled
+    }
+  }
 }
 
 struct DeviceVolumeRow: View {
@@ -380,7 +436,7 @@ struct DeviceVolumeRow: View {
       return "speaker.wave.2.fill"
     } else if lowerName.contains("blackhole") {
       return "waveform.circle"
-    } else if lowerName.contains("mixer") || lowerName.contains("aggregate") {
+    } else if lowerName.contains("aggregate") {
       return "speaker.2.fill"
     } else {
       return "speaker.fill"
@@ -471,7 +527,7 @@ struct DeviceVolumeRow: View {
       volume = Double(device.currentVolumePct ?? 0)
       hasInitialized = true
     }
-    .onChange(of: device.currentVolumePct) { newValue in
+    .onChange(of: device.currentVolumePct) { oldValue, newValue in
       // Only sync if we're not currently dragging the slider
       // This is detected by checking if volume hasn't been set to the actual device volume yet
       if hasInitialized {

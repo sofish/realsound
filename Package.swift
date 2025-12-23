@@ -13,12 +13,16 @@ let package = Package(
     .executableTarget(
       name: "RealSound",
       dependencies: [],
+      resources: [
+        .process("Assets.xcassets")
+      ],
       linkerSettings: [
         .linkedFramework("CoreAudio"),
         .linkedFramework("AudioToolbox"),
         .linkedFramework("AppKit"),
         .linkedFramework("SwiftUI"),
-        .linkedFramework("IOKit")
+        .linkedFramework("IOKit"),
+        .linkedFramework("ServiceManagement")
       ]
     )
   ]

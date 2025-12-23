@@ -1,24 +1,28 @@
-# Mixer
+# RealSound
 
 A macOS menu bar app for controlling multiple audio devices as a group via a single volume control.
 
 ## Requirements
 
-- macOS 12+
-- [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole) installed
+- macOS 14+
 
 ## Setup
 
-1. Install BlackHole 2ch
-2. Set BlackHole 2ch as your system output device
-3. Build and run the app: `swift build && open .build/debug/VolumeControl.app`
+Build and run: `./build-app.sh` or `swift build && .build/debug/RealSound`
+
+### Input Monitoring Permission
+
+To use volume keys (Volume Up/Down/Mute) for controlling volume, you need to grant Input Monitoring permission:
+
+1. Open **System Settings** → **Privacy & Security**
+2. Select **Input Monitoring** from the left sidebar
+3. Click the **+** button and add RealSound.app
+4. Restart the app (or system) for changes to take effect
 
 ## Usage
 
-1. **Create a Group**: Click the menu bar icon → "Add Group" → select devices to control together
-2. **Select a Group**: Choose which group to control from the dropdown
-3. **Control Volume**: Adjust system volume via keyboard or menu → all devices in the group will sync
+1. **Create Group**: Click menu bar → "Add" → select devices
+2. **Select Group**: Choose group from dropdown
+3. **Control Volume**: Use volume keys or slider → all devices in group sync
+4. **Mute**: Press mute key to mute; volume keys restore previous volume
 
-## How It Works
-
-The app monitors BlackHole 2ch's volume changes and applies them to all devices in your selected group.

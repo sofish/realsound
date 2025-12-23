@@ -3,7 +3,7 @@ import CoreAudio
 import AudioToolbox
 import Combine
 
-struct AudioDeviceInfo: Codable {
+struct AudioDeviceInfo: Codable, Equatable {
   let id: AudioDeviceID
   let name: String
   let uid: String
@@ -55,7 +55,7 @@ private let kAudioChannelLayoutTag_Stereo: UInt32 = (101 << 16) | 2
 private let kAudioChannelLayoutTag_Quadraphonic: UInt32 = (108 << 16) | 4
 private let kAudioChannelLayoutTag_Hexagonal: UInt32 = (110 << 16) | 6
 
-class AudioDeviceManager: ObservableObject {
+class AudioDeviceManager: ObservableObject, VolumeKeyDelegate {
   @Published var devices: [AudioDeviceInfo] = []
   @Published var groups: [String: DeviceGroup] = [:]
   @Published var selectedGroup: String?
@@ -63,6 +63,8 @@ class AudioDeviceManager: ObservableObject {
   private var deviceChangeCallback: AudioObjectPropertyListenerProc?
   private var defaultOutputCallback: AudioObjectPropertyListenerProc?
   private var refreshTimer: Timer?
+  private var volumeKeyManager: VolumeKeyManager?
+  private var muteMemory: [String: Int] = [:] // Store pre-mute volume for each group
 
   init() {
     refreshDevices()
@@ -89,12 +91,17 @@ class AudioDeviceManager: ObservableObject {
     // Start monitoring device changes
     startMonitoringDeviceChanges()
     startMonitoringDefaultOutputDevice()
+
+    // Start volume key listener
+    volumeKeyManager = VolumeKeyManager(step: 2, delegate: self)
+    volumeKeyManager?.start()
   }
 
   deinit {
     stopMonitoringDeviceChanges()
     stopMonitoringDefaultOutputDevice()
     refreshTimer?.invalidate()
+    volumeKeyManager?.stop()
   }
 
   func refreshDevices() {
@@ -483,7 +490,7 @@ class AudioDeviceManager: ObservableObject {
     }
 
     // Prevent adding aggregate/multi-output devices to groups
-    if device.name.lowercased().contains("mixer:") || device.uid.lowercased().contains("com.mixer.group") {
+    if device.uid.lowercased().contains("com.realsound.group") {
       return .failure(.operationFailed("Cannot add multi-output device to a group"))
     }
 
@@ -585,10 +592,9 @@ class AudioDeviceManager: ObservableObject {
     }
 
     // Create aggregate device dictionary
-    // Strip "Mixer: " prefix if it already exists to avoid duplication
-    let cleanGroupName = groupName.hasPrefix("Mixer: ") ? String(groupName.dropFirst(7)) : groupName
-    let aggregateName = "Mixer: \(cleanGroupName)"
-    let aggregateUID = "com.mixer.group.\(cleanGroupName)"
+    // Use the group name directly without adding any prefix
+    let aggregateName = groupName
+    let aggregateUID = "com.realsound.group.\(groupName)"
 
     let description: [AnyHashable: Any] = [
       kAudioAggregateDeviceNameKey: aggregateName,
@@ -652,7 +658,7 @@ class AudioDeviceManager: ObservableObject {
     var driftCompensationValue: UInt32 = 1
     let dataSize = UInt32(MemoryLayout<UInt32>.size)
 
-    let status = AudioObjectSetPropertyData(
+    _ = AudioObjectSetPropertyData(
       subDeviceId,
       &address,
       0,
@@ -859,11 +865,12 @@ class AudioDeviceManager: ObservableObject {
     var addr = AudioObjectPropertyAddress(mSelector: selector,
                                           mScope: kAudioObjectPropertyScopeGlobal,
                                           mElement: kAudioObjectPropertyElementMain)
-    var cfStr: CFString = "" as CFString
-    var size = UInt32(MemoryLayout<CFString>.size)
+    var cfStr: Unmanaged<CFString>? = nil
+    var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
     let s = AudioObjectGetPropertyData(objectID, &addr, 0, nil, &size, &cfStr)
     if s != noErr { return "" }
-    return cfStr as String
+    guard let managedCFStr = cfStr else { return "" }
+    return managedCFStr.takeRetainedValue() as String
   }
 
   private func getDeviceName(_ dev: AudioDeviceID) -> String {
@@ -990,7 +997,7 @@ class AudioDeviceManager: ObservableObject {
       let uid = getDeviceUID(d)
 
       // Filter out aggregate/multi-output devices
-      if name.lowercased().contains("mixer:") || uid.lowercased().contains("com.mixer.group") {
+      if uid.lowercased().contains("com.realsound.group") {
         continue
       }
 
@@ -1029,5 +1036,66 @@ class AudioDeviceManager: ObservableObject {
     let size = UInt32(MemoryLayout<Float32>.size)
     let s = AudioObjectSetPropertyData(AudioObjectID(dev), &addr, 0, nil, size, &v)
     if s != noErr { throw NSError(domain: "devvol", code: 12) }
+  }
+}
+
+// MARK: - VolumeKeyDelegate
+
+extension AudioDeviceManager {
+  func volumeKeyDidChangeVolume(_ delta: Int) {
+    guard let groupName = selectedGroup else {
+      print("[VolumeKeyManager] No group selected")
+      return
+    }
+
+    guard let currentVolume = getGroupMaxVolume(groupName) else {
+      print("[VolumeKeyManager] Could not get current volume for group '\(groupName)'")
+      return
+    }
+
+    // If currently muted (volume == 0), restore from mute memory
+    var startVolume = currentVolume
+    if currentVolume == 0, let savedVolume = muteMemory[groupName] {
+      startVolume = savedVolume
+      print("[VolumeKeyManager] Restoring volume from mute: \(startVolume)%")
+    }
+
+    let newVolume = clamp(startVolume + delta, 0, 100)
+    let result = setGroupVolume(groupName: groupName, targetPct: newVolume)
+
+    switch result {
+    case .success():
+      print("[VolumeKeyManager] Volume changed to \(newVolume)% for group '\(groupName)'")
+    case .failure(let error):
+      print("[VolumeKeyManager] Error changing volume: \(error.localizedDescription)")
+    }
+  }
+
+  func volumeKeyDidToggleMute() {
+    guard let groupName = selectedGroup else {
+      print("[VolumeKeyManager] No group selected")
+      return
+    }
+
+    guard let currentVolume = getGroupMaxVolume(groupName) else {
+      print("[VolumeKeyManager] Could not get current volume for group '\(groupName)'")
+      return
+    }
+
+    // If not muted, save current volume before muting
+    if currentVolume > 0 {
+      muteMemory[groupName] = currentVolume
+      print("[VolumeKeyManager] Saved pre-mute volume: \(currentVolume)%")
+    }
+
+    // Set volume to 0 (mute)
+    let result = setGroupVolume(groupName: groupName, targetPct: 0)
+
+    switch result {
+    case .success():
+      print("[VolumeKeyManager] Group '\(groupName)' muted (volume=0%)")
+    case .failure(let error):
+      print("[VolumeKeyManager] Error muting: \(error.localizedDescription)")
+    }
   }
 }
