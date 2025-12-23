@@ -77,8 +77,8 @@ class AudioDeviceManager: ObservableObject, VolumeKeyDelegate {
       self.selectedGroup = firstGroup
     }
 
-    // Restore the selected group as default output if it exists
-    if let groupName = selectedGroup, let group = groups[groupName] {
+    // Restore the selected group as default output if it exists and has valid aggregate device
+    if let groupName = selectedGroup, let group = groups[groupName], group.aggregateDeviceId > 0 {
       let result = setDefaultOutputDevice(group.aggregateDeviceId)
       switch result {
       case .success():
@@ -1043,8 +1043,10 @@ class AudioDeviceManager: ObservableObject, VolumeKeyDelegate {
 
 extension AudioDeviceManager {
   func volumeKeyDidChangeVolume(_ delta: Int) {
-    guard let groupName = selectedGroup else {
-      print("[VolumeKeyManager] No group selected")
+    // If no group is selected, try to auto-select the first valid group
+    let targetGroup = selectedGroup ?? groups.keys.sorted().first
+    guard let groupName = targetGroup else {
+      print("[VolumeKeyManager] No group selected and no groups available")
       return
     }
 
@@ -1066,14 +1068,20 @@ extension AudioDeviceManager {
     switch result {
     case .success():
       print("[VolumeKeyManager] Volume changed to \(newVolume)% for group '\(groupName)'")
+      // Auto-select this group for future operations if none was selected
+      if selectedGroup == nil {
+        selectGroup(groupName)
+      }
     case .failure(let error):
       print("[VolumeKeyManager] Error changing volume: \(error.localizedDescription)")
     }
   }
 
   func volumeKeyDidToggleMute() {
-    guard let groupName = selectedGroup else {
-      print("[VolumeKeyManager] No group selected")
+    // If no group is selected, try to auto-select the first valid group
+    let targetGroup = selectedGroup ?? groups.keys.sorted().first
+    guard let groupName = targetGroup else {
+      print("[VolumeKeyManager] No group selected and no groups available")
       return
     }
 
@@ -1094,6 +1102,10 @@ extension AudioDeviceManager {
     switch result {
     case .success():
       print("[VolumeKeyManager] Group '\(groupName)' muted (volume=0%)")
+      // Auto-select this group for future operations if none was selected
+      if selectedGroup == nil {
+        selectGroup(groupName)
+      }
     case .failure(let error):
       print("[VolumeKeyManager] Error muting: \(error.localizedDescription)")
     }
