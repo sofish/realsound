@@ -1,0 +1,45 @@
+import SwiftUI
+import XCTest
+@testable import RealSound
+
+final class PanelTests: XCTestCase {
+  @MainActor
+  func testPanelLayout() async throws {
+    let path = ProcessInfo.processInfo.environment["REALSOUND_PREVIEWS"]
+    try XCTSkipIf(path == nil)
+    let directory = URL(fileURLWithPath: try XCTUnwrap(path))
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    _ = NSApplication.shared
+    let mixer = Mixer()
+    for _ in 0..<40 where mixer.loading { try await Task.sleep(for: .milliseconds(50)) }
+    XCTAssertFalse(mixer.loading)
+    let panel = Panel(mixer: mixer).background(Color(nsColor: .windowBackgroundColor))
+    let view = NSHostingView(rootView: panel)
+    let host = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+    host.contentView = view
+    func snapshot(_ name: String, dark: Bool = false) async throws {
+      host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+      try await Task.sleep(for: .milliseconds(120))
+      host.setContentSize(view.fittingSize)
+      view.layoutSubtreeIfNeeded()
+      let bounds = view.bounds
+      XCTAssertEqual(bounds.width, 376, accuracy: 1)
+      XCTAssertLessThan(bounds.height, 650)
+      let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: bounds))
+      view.cacheDisplay(in: bounds, to: bitmap)
+      let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+      try data.write(to: directory.appendingPathComponent("\(name).png"))
+    }
+    try await snapshot("02-output")
+    try await snapshot("03-dark", dark: true)
+    var new = GroupDraft()
+    new.name = "Studio"
+    for item in mixer.state.speakers.filter({ !$0.virtual }).prefix(2) { new.toggle(item.id) }
+    mixer.draft = new
+    try await snapshot("04-new")
+    if let group = mixer.state.currentGroup {
+      mixer.draft = GroupDraft(group: group)
+      try await snapshot("05-edit", dark: true)
+    }
+  }
+}

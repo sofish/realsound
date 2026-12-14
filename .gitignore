@@ -22,3 +22,6 @@ build/
 # macOS
 .DS_Store
 Thumbs.db
+
+# Local macOS app bundle
+/RealSound.app/
