@@ -4,6 +4,22 @@ import XCTest
 
 final class PanelTests: XCTestCase {
   @MainActor
+  func testPanelStaysUnderStatusItemWhenContentShrinks() async throws {
+    _ = NSApplication.shared
+    let anchor = NSRect(x: 900, y: 800, width: 60, height: 32)
+    let screen = NSRect(x: 0, y: 0, width: 1024, height: 800)
+    let mixer = Mixer()
+    let panel = OutputPanel(anchor: anchor, visibleFrame: screen, mixer: mixer)
+    defer { panel.close() }
+    for height in [536, 441, 469, 441] {
+      panel.fit(NSSize(width: 376, height: height))
+      XCTAssertEqual(panel.frame.maxY, anchor.minY)
+      XCTAssertEqual(panel.frame.height, CGFloat(height))
+      XCTAssertLessThanOrEqual(panel.frame.maxX, screen.maxX)
+    }
+  }
+
+  @MainActor
   func testDismissedEditorKeepsItsOwnBindings() async throws {
     let mixer = Mixer()
     mixer.edit()

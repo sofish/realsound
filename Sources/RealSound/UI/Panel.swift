@@ -1,6 +1,24 @@
 import SwiftUI
 import ServiceManagement
 
+private struct PanelSurface: View {
+  @Environment(\.colorScheme) private var scheme
+
+  var body: some View {
+    let dark = scheme == .dark
+    let surface = RoundedRectangle(cornerRadius: 18, style: .continuous)
+    surface.fill(dark ? Color(red: 0.115, green: 0.12, blue: 0.135)
+                      : Color(red: 0.982, green: 0.985, blue: 0.992))
+      .overlay {
+        surface.fill(LinearGradient(colors: [Color.accentColor.opacity(dark ? 0.10 : 0.065), .clear],
+                                    startPoint: .topLeading, endPoint: UnitPoint(x: 0.2, y: 0.46)))
+      }
+      .overlay {
+        surface.strokeBorder(dark ? .white.opacity(0.14) : .black.opacity(0.11), lineWidth: 0.75)
+      }
+  }
+}
+
 struct Panel: View {
   @ObservedObject var mixer: Mixer
 
@@ -38,9 +56,11 @@ struct Panel: View {
       }
       .font(.callout).foregroundStyle(.secondary)
     }
-    .padding(16)
+    .padding(.horizontal, 16)
+    .padding(.vertical, 14)
     .frame(width: 376)
     .fixedSize(horizontal: false, vertical: true)
+    .background { PanelSurface() }
     .disabled(mixer.busy)
     .onAppear { mixer.refresh() }
     .task {
@@ -54,15 +74,18 @@ struct Panel: View {
 
   private var header: some View {
     HStack(spacing: 10) {
-      Label("RealSound", systemImage: "waveform")
-        .font(.system(size: 14, weight: .semibold, design: .rounded))
+      HStack(spacing: 7) {
+        Image(systemName: "waveform").foregroundStyle(.tint)
+        Text("RealSound")
+      }
+      .font(.system(size: 14, weight: .semibold, design: .rounded))
       Spacer()
       if !mixer.state.groups.isEmpty {
         Button("New output", systemImage: "plus") {
           mixer.edit()
         }
         .font(.callout.weight(.medium))
-        .buttonStyle(.borderless)
+        .buttonStyle(.plain).foregroundStyle(.tint)
       }
       Menu {
         Button("Bluetooth Settings…") { mixer.openBluetooth() }
@@ -102,6 +125,7 @@ struct Panel: View {
 
 struct Dashboard: View {
   @ObservedObject var mixer: Mixer
+  @Environment(\.colorScheme) private var scheme
   private var state: AudioState { mixer.state }
   private var others: [MultiOutput] { state.groups.filter { $0.id != state.defaultUID } }
 
@@ -154,7 +178,12 @@ struct Dashboard: View {
         }
       }
       .padding(13)
-      .background(Color.accentColor.opacity(0.055), in: RoundedRectangle(cornerRadius: 15))
+      .background(.white.opacity(scheme == .dark ? 0.065 : 0.9),
+                  in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+      .overlay {
+        RoundedRectangle(cornerRadius: 13, style: .continuous)
+          .strokeBorder(.primary.opacity(0.08), lineWidth: 0.75).allowsHitTesting(false)
+      }
       .id(state.defaultUID)
 
       if let group = state.currentGroup {
