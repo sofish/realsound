@@ -13,9 +13,6 @@ private struct PanelSurface: View {
         surface.fill(LinearGradient(colors: [Color.accentColor.opacity(dark ? 0.10 : 0.065), .clear],
                                     startPoint: .topLeading, endPoint: UnitPoint(x: 0.2, y: 0.46)))
       }
-      .overlay {
-        surface.strokeBorder(dark ? .white.opacity(0.14) : .black.opacity(0.11), lineWidth: 0.75)
-      }
   }
 }
 
@@ -180,10 +177,6 @@ struct Dashboard: View {
       .padding(13)
       .background(.white.opacity(scheme == .dark ? 0.065 : 0.9),
                   in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-      .overlay {
-        RoundedRectangle(cornerRadius: 13, style: .continuous)
-          .strokeBorder(.primary.opacity(0.08), lineWidth: 0.75).allowsHitTesting(false)
-      }
       .id(state.defaultUID)
 
       if let group = state.currentGroup {
