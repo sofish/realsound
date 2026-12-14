@@ -8,8 +8,8 @@ struct Panel: View {
     VStack(alignment: .leading, spacing: 12) {
       if let group = mixer.removing {
         removal(group)
-      } else if let draft = Binding($mixer.draft) {
-        Editor(mixer: mixer, draft: draft)
+      } else if let editor = mixer.editor {
+        Editor(mixer: mixer, session: editor)
       } else {
         header
         if mixer.loading {
@@ -59,8 +59,7 @@ struct Panel: View {
       Spacer()
       if !mixer.state.groups.isEmpty {
         Button("New output", systemImage: "plus") {
-          mixer.message = nil
-          mixer.draft = GroupDraft()
+          mixer.edit()
         }
         .font(.callout.weight(.medium))
         .buttonStyle(.borderless)
@@ -164,7 +163,7 @@ struct Dashboard: View {
           Spacer()
           Button("Test all", systemImage: "play.fill") { mixer.run(.audition(group.id)) }
             .disabled(!state.ready(group)).help("Play a soft chime through the multi-output device")
-          Button("Edit") { edit(group) }
+          Button("Edit") { mixer.edit(group) }
         }
         .buttonStyle(.borderless).font(.callout)
         if !state.ready(group) {
@@ -202,7 +201,7 @@ struct Dashboard: View {
                   Text(status(group)).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                Button("Edit") { edit(group) }.buttonStyle(.borderless)
+                Button("Edit") { mixer.edit(group) }.buttonStyle(.borderless)
                 Button("Use") { mixer.run(.select(group.id)) }
                   .disabled(!state.ready(group))
               }
@@ -214,7 +213,7 @@ struct Dashboard: View {
         .scrollBounceBehavior(.basedOnSize)
       } else if state.currentGroup == nil {
         Button("Create multi-output device…", systemImage: "hifispeaker.2") {
-          mixer.draft = GroupDraft()
+          mixer.edit()
         }
         .frame(maxWidth: .infinity).controlSize(.large).buttonStyle(.borderedProminent)
       }
@@ -251,11 +250,6 @@ struct Dashboard: View {
     } label: {
       Label(item.name, systemImage: item.id == state.defaultUID ? "checkmark" : item.symbol)
     }
-  }
-
-  private func edit(_ group: MultiOutput) {
-    mixer.message = nil
-    mixer.draft = GroupDraft(group: group)
   }
 
   private func status(_ group: MultiOutput) -> String {

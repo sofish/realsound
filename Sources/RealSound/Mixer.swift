@@ -2,13 +2,22 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
+/// Fields can receive a last update after dismissal. Bind them to their own session,
+/// so they neither unwrap a cleared optional nor write into a subsequent editor.
+@Observable
+final class EditingSession {
+  var draft: GroupDraft
+
+  init(_ draft: GroupDraft) { self.draft = draft }
+}
+
 @MainActor
 final class Mixer: ObservableObject {
   @Published private(set) var state = AudioState()
   @Published private(set) var busy = false
   @Published private(set) var loading = true
   @Published var message: String?
-  @Published var draft: GroupDraft?
+  @Published var editor: EditingSession?
   @Published var removing: MultiOutput?
   @Published private(set) var keysEnabled = UserDefaults.standard.bool(forKey: "volumeKeys")
   @Published private(set) var login = SMAppService.mainApp.status
@@ -36,6 +45,11 @@ final class Mixer: ObservableObject {
     audio.perform(.refresh)
   }
 
+  func edit(_ group: MultiOutput? = nil) {
+    message = nil
+    editor = EditingSession(GroupDraft(group: group))
+  }
+
   func run(_ command: Command) {
     guard !busy else { return }
     finishDrag()
@@ -45,7 +59,7 @@ final class Mixer: ObservableObject {
       guard let self else { return }
       busy = false
       if error == nil || error is SavedButInactive {
-        draft = nil
+        editor = nil
         removing = nil
       }
     }

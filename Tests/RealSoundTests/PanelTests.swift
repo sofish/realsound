@@ -4,6 +4,19 @@ import XCTest
 
 final class PanelTests: XCTestCase {
   @MainActor
+  func testDismissedEditorKeepsItsOwnBindings() async throws {
+    let mixer = Mixer()
+    mixer.edit()
+    let name = Bindable(try XCTUnwrap(mixer.editor)).draft.name
+    name.wrappedValue = "Studio"
+    mixer.editor = nil
+    XCTAssertEqual(name.wrappedValue, "Studio")
+    mixer.edit()
+    name.wrappedValue = "Late field update"
+    XCTAssertEqual(mixer.editor?.draft.name, "")
+  }
+
+  @MainActor
   func testPanelLayout() async throws {
     let path = ProcessInfo.processInfo.environment["REALSOUND_PREVIEWS"]
     try XCTSkipIf(path == nil)
@@ -35,11 +48,15 @@ final class PanelTests: XCTestCase {
     var new = GroupDraft()
     new.name = "Studio"
     for item in mixer.state.speakers.filter({ !$0.virtual }).prefix(2) { new.toggle(item.id) }
-    mixer.draft = new
+    mixer.editor = EditingSession(new)
     try await snapshot("04-new")
+    mixer.editor = nil
+    try await snapshot("after-cancel")
     if let group = mixer.state.currentGroup {
-      mixer.draft = GroupDraft(group: group)
+      mixer.edit(group)
       try await snapshot("05-edit", dark: true)
+      mixer.editor = nil
+      try await snapshot("after-edit-cancel")
     }
   }
 }

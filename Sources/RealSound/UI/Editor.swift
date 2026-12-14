@@ -2,7 +2,8 @@ import SwiftUI
 
 struct Editor: View {
   @ObservedObject var mixer: Mixer
-  @Binding var draft: GroupDraft
+  @Bindable var session: EditingSession
+  private var draft: GroupDraft { session.draft }
   @FocusState private var focused: Bool
   private var state: AudioState { mixer.state }
   private var creating: Bool { draft.original == nil }
@@ -24,11 +25,11 @@ struct Editor: View {
         Text(creating ? "New multi-output device" : "Edit multi-output device").font(.headline)
         Spacer()
         Button("Cancel") {
-          mixer.draft = nil
+          mixer.editor = nil
           mixer.message = nil
         }.buttonStyle(.borderless).keyboardShortcut(.cancelAction)
       }
-      TextField("Name in Audio MIDI Setup", text: $draft.name)
+      TextField("Name in Audio MIDI Setup", text: $session.draft.name)
         .textFieldStyle(.roundedBorder).controlSize(.large).focused($focused)
         .accessibilityLabel("Output name")
       HStack {
@@ -47,7 +48,7 @@ struct Editor: View {
       .frame(height: CGFloat(min(7, available.count + missing.count)) * 38)
       .scrollBounceBehavior(.basedOnSize)
       Divider()
-      Picker("Primary device", selection: $draft.primary) {
+      Picker("Primary device", selection: $session.draft.primary) {
         if !draft.members.contains(draft.primary) {
           Text("Select a device").tag(draft.primary)
         }
@@ -84,7 +85,7 @@ struct Editor: View {
   private func choice(_ uid: String, item: Output?) -> some View {
     let selected = draft.members.contains(uid)
     return Button {
-      draft.toggle(uid)
+      session.draft.toggle(uid)
     } label: {
       HStack(spacing: 9) {
         Image(systemName: selected ? "checkmark.circle.fill" : "circle")

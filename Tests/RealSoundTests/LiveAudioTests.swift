@@ -27,11 +27,11 @@ final class LiveAudioTests: XCTestCase {
         if let test = try HAL.snapshot().group(draft.uid) { try Routing().remove(test) }
       } catch { XCTFail(error.localizedDescription) }
     }
-    mixer.draft = draft
+    mixer.editor = EditingSession(draft)
     mixer.run(.save(draft, activate: false))
     try await wait { !mixer.busy }
     XCTAssertNil(mixer.message)
-    XCTAssertNil(mixer.draft)
+    XCTAssertNil(mixer.editor)
     let created = try XCTUnwrap(mixer.state.group(draft.uid))
     let changedName = draft.title + " renamed"
     try Property(created.device.object, kAudioObjectPropertyName)
