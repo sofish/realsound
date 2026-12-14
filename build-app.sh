@@ -12,6 +12,12 @@ trap 'rm -rf "$TEMP"' EXIT
 APP="$TEMP/RealSound.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$TEMP/AppIcon.iconset"
 cp "$BIN/RealSound" "$APP/Contents/MacOS/"
+# SwiftPM's universal build can retain absolute paths to local object files.
+xcrun strip -S -x "$APP/Contents/MacOS/RealSound"
+if LC_ALL=C grep -aqE '/Users/|/private/var/folders/' "$APP/Contents/MacOS/RealSound"; then
+  echo "Refusing to package a binary with local build paths." >&2
+  exit 1
+fi
 cp Resources/Info.plist "$APP/Contents/"
 cp LICENSE "$APP/Contents/Resources/"
 for size in 16 32 128 256 512; do
