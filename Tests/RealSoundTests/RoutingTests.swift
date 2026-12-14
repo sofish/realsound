@@ -206,6 +206,17 @@ final class RoutingTests: XCTestCase {
     XCTAssertEqual(backend.selects, 0)
   }
 
+  func testDuplicateExternalMemberCannotBeMixedTwiceOrActivated() throws {
+    try routing.save(pair(), activate: true)
+    let first = try XCTUnwrap(backend.state.currentGroup?.members.first)
+    backend.state.groups[0].members.append(first)
+    XCTAssertEqual(backend.state.volumeTargets, [left, right])
+    let live = try XCTUnwrap(backend.state.currentGroup)
+    XCTAssertFalse(backend.state.ready(live))
+    try routing.select(left.id)
+    XCTAssertThrowsError(try routing.select(live.id))
+  }
+
   func testDeletionChecksAllDefaultRoles() throws {
     try routing.save(pair(), activate: true)
     let group = try XCTUnwrap(backend.state.currentGroup)

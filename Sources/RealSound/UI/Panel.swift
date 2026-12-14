@@ -72,7 +72,8 @@ struct Panel: View {
   private var header: some View {
     HStack(spacing: 10) {
       HStack(spacing: 7) {
-        Image(systemName: "waveform").foregroundStyle(.tint)
+        Image(nsImage: BrandMark.image).renderingMode(.template)
+          .foregroundStyle(.tint).accessibilityHidden(true)
         Text("RealSound")
       }
       .font(.system(size: 14, weight: .semibold, design: .rounded))

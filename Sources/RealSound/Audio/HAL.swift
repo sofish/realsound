@@ -70,10 +70,12 @@ struct Property: Hashable {
     var bytes: UInt32 = 0
     guard AudioObjectGetPropertyDataSize(object, &key, 0, nil, &bytes) == noErr,
           bytes >= MemoryLayout<AudioBufferList>.size else { return 0 }
+    let capacity = bytes
     let storage = UnsafeMutableRawPointer.allocate(
-      byteCount: Int(bytes), alignment: MemoryLayout<AudioBufferList>.alignment)
+      byteCount: Int(capacity), alignment: MemoryLayout<AudioBufferList>.alignment)
     defer { storage.deallocate() }
-    guard AudioObjectGetPropertyData(object, &key, 0, nil, &bytes, storage) == noErr else { return 0 }
+    guard AudioObjectGetPropertyData(object, &key, 0, nil, &bytes, storage) == noErr,
+          bytes >= MemoryLayout<AudioBufferList>.size, bytes <= capacity else { return 0 }
     let list = UnsafeMutableAudioBufferListPointer(storage.assumingMemoryBound(to: AudioBufferList.self))
     guard list.count > 0, AudioBufferList.sizeInBytes(maximumBuffers: list.count) <= bytes else { return 0 }
     return list.reduce(0) { $0 + Int($1.mNumberChannels) }

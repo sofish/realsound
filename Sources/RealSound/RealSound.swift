@@ -20,7 +20,7 @@ final class RealSound: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     guard let button = item.button else { return }
-    button.image = NSImage(systemSymbolName: "hifispeaker.2.fill", accessibilityDescription: "RealSound")
+    button.image = BrandMark.image
     button.imagePosition = .imageLeading
     button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
     button.toolTip = "RealSound"

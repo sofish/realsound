@@ -1,6 +1,14 @@
+<img src="Resources/AppIcon.png" width="96" height="96" align="right" alt="">
+
 # RealSound
 
 A macOS 14+ menu bar mixer for [multi-output devices in Audio MIDI Setup](https://support.apple.com/guide/audio-midi-setup/ams7c093f372/mac). It mirrors system playback to several connected outputs. Core Audio stores the devices, so they remain available when RealSound quits.
+
+## Install
+
+Download [RealSound for Apple silicon and Intel Macs](https://github.com/sofish/realsound/releases/latest/download/RealSound-macOS.zip). Unzip it, drag **RealSound** into **Applications**, then open it. Click the twin speakers in the menu bar.
+
+The [latest release](https://github.com/sofish/realsound/releases/latest) includes a SHA-256 checksum. To verify your download, save both files to the same folder and run `shasum -a 256 -c RealSound-macOS.zip.sha256` there.
 
 ## Use
 
@@ -15,6 +23,10 @@ A macOS 14+ menu bar mixer for [multi-output devices in Audio MIDI Setup](https:
 
 RealSound changes the default media output only. Alert sounds, input devices and apps with explicit audio routes have independent settings. Online status means Core Audio reports an active member. It cannot verify an amplifier, speaker mute switch or acoustic alignment. [Clock synchronization and drift correction](https://support.apple.com/guide/audio-midi-setup/ams094c7edb4/mac) cannot eliminate every device's playback latency.
 
+## Privacy
+
+RealSound runs locally. It reads audio device settings through Core Audio and generates the test chime on your Mac. It has no analytics or network client and does not record microphone or system audio. If you enable volume keys, the listener filters for volume up, volume down and mute. You can turn it off in the menu.
+
 ## Architecture
 
 - `Audio/HAL.swift` reads Core Audio properties into immutable snapshots for the UI. Device UIDs identify routes and members. The full member list retains offline entries. Active member IDs are resolved back to UIDs for volume and readiness checks.
@@ -25,7 +37,7 @@ RealSound changes the default media output only. Alert sounds, input devices and
 
 ## Build and verification
 
-Run `./build-app.sh` to create and verify `RealSound.app` locally. The default signature is ad hoc. Set `CODESIGN_IDENTITY` to use a local signing identity. The script does not install or launch the app.
+With Xcode installed, run `./build-app.sh` to create and verify `RealSound.app` locally. The default build uses the host architecture and an ad hoc signature. Set `UNIVERSAL=1` for a universal binary. Set `CODESIGN_IDENTITY` to a Developer ID Application identity to sign with the hardened runtime and a secure timestamp. The script does not notarize, install or launch the app.
 
 `swift test` runs the hardware-independent tests. Optional checks on a Mac with an idle, active multi-output device are available below.
 
@@ -40,4 +52,8 @@ REALSOUND_LIVE=1 REALSOUND_SWITCH=1 swift test --filter LiveAudioTests
 REALSOUND_PREVIEWS="$PWD/.build/previews" swift test --filter PanelTests
 ```
 
-The live tests use the current device membership, verify cleanup, and skip the route-switching test if the route is busy. Do not run switching tests while recording or sharing audio. The standalone `vol.swift` and `devvol` utilities are independent of this app.
+The live tests use the current device membership, verify cleanup, and skip the route-switching test if the route is busy. Do not run switching tests while recording or sharing audio. For the independent command-line utility, run `swiftc vol.swift -o devvol` and then `./devvol list`.
+
+## License
+
+[MIT](LICENSE)

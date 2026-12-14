@@ -1,6 +1,6 @@
-// devvol.swift
+// vol.swift
 // macOS CLI: list output devices, get/set volume per device (works even if default output is a Multi-Output device)
-// Build: swiftc devvol.swift -o devvol -framework CoreAudio -framework AudioToolbox
+// Build: swiftc vol.swift -o devvol -framework CoreAudio -framework AudioToolbox
 // Usage:
 //   ./devvol list
 //   ./devvol get <device-id>
@@ -71,11 +71,13 @@ func getStringProperty(_ objectID: AudioObjectID, selector: AudioObjectPropertyS
   var addr = AudioObjectPropertyAddress(mSelector: selector,
                                         mScope: kAudioObjectPropertyScopeGlobal,
                                         mElement: kAudioObjectPropertyElementMain)
-  var cfStr: CFString = "" as CFString
-  var size = UInt32(MemoryLayout<CFString>.size)
-  let s = AudioObjectGetPropertyData(objectID, &addr, 0, nil, &size, &cfStr)
-  if s != noErr { return "" }
-  return cfStr as String
+  var value: Unmanaged<CFString>?
+  var size = UInt32(MemoryLayout.size(ofValue: value))
+  let s = withUnsafeMutableBytes(of: &value) {
+    AudioObjectGetPropertyData(objectID, &addr, 0, nil, &size, $0.baseAddress!)
+  }
+  guard s == noErr, let value else { return "" }
+  return value.takeRetainedValue() as String
 }
 
 func getDeviceName(_ dev: AudioDeviceID) -> String {
@@ -95,26 +97,16 @@ func getOutputChannelCount(_ dev: AudioDeviceID) -> Int {
 
   var size: UInt32 = 0
   var s = AudioObjectGetPropertyDataSize(AudioObjectID(dev), &addr, 0, nil, &size)
-  if s != noErr { return 0 }
-
-  let ptr = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
+  guard s == noErr, size >= MemoryLayout<AudioBufferList>.size else { return 0 }
+  let capacity = size
+  let ptr = UnsafeMutableRawPointer.allocate(byteCount: Int(capacity), alignment: MemoryLayout<AudioBufferList>.alignment)
   defer { ptr.deallocate() }
 
   s = AudioObjectGetPropertyData(AudioObjectID(dev), &addr, 0, nil, &size, ptr)
-  if s != noErr { return 0 }
-
-  let abl = ptr.bindMemory(to: AudioBufferList.self, capacity: 1)
-  let bufferCount = Int(abl.pointee.mNumberBuffers)
-
-  // AudioBufferList has a flexible array member; iterate safely:
-  var channels = 0
-  withUnsafePointer(to: &abl.pointee.mBuffers) { buffersPtr in
-    let audioBuffers = UnsafeBufferPointer(start: buffersPtr, count: bufferCount)
-    for b in audioBuffers {
-      channels += Int(b.mNumberChannels)
-    }
-  }
-  return channels
+  guard s == noErr, size >= MemoryLayout<AudioBufferList>.size, size <= capacity else { return 0 }
+  let buffers = UnsafeMutableAudioBufferListPointer(ptr.assumingMemoryBound(to: AudioBufferList.self))
+  guard buffers.count > 0, AudioBufferList.sizeInBytes(maximumBuffers: buffers.count) <= size else { return 0 }
+  return buffers.reduce(0) { $0 + Int($1.mNumberChannels) }
 }
 
 func getAllDevices() -> [AudioDeviceID] {
@@ -125,11 +117,13 @@ func getAllDevices() -> [AudioDeviceID] {
   var s = AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size)
   if s != noErr { die("Failed to get device list size: \(formatOSStatus(s))") }
 
-  let count = Int(size) / MemoryLayout<AudioDeviceID>.size
+  let stride = MemoryLayout<AudioDeviceID>.stride
+  guard size > 0, Int(size) % stride == 0 else { return [] }
+  let count = Int(size) / stride
   var devices = Array(repeating: AudioDeviceID(0), count: count)
   s = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &devices)
   if s != noErr { die("Failed to get device list: \(formatOSStatus(s))") }
-  return devices
+  return Array(devices.prefix(Int(size) / stride))
 }
 
 // MARK: - Volume (best effort)
@@ -180,7 +174,7 @@ func setVolumeMaster(_ dev: AudioDeviceID, scalar: Float32) throws {
   guard isPropertySettable(AudioObjectID(dev), &addr) else { throw NSError(domain: "devvol", code: 2, userInfo: [NSLocalizedDescriptionKey: "Master volume not settable"]) }
 
   var v = scalar
-  var size = UInt32(MemoryLayout<Float32>.size)
+  let size = UInt32(MemoryLayout<Float32>.size)
   let s = AudioObjectSetPropertyData(AudioObjectID(dev), &addr, 0, nil, size, &v)
   if s != noErr { throw NSError(domain: "devvol", code: 3, userInfo: [NSLocalizedDescriptionKey: "Failed to set master volume: \(formatOSStatus(s))"]) }
 }
@@ -193,7 +187,7 @@ func setVolumeChannel(_ dev: AudioDeviceID, channel: UInt32, scalar: Float32) th
   guard isPropertySettable(AudioObjectID(dev), &addr) else { throw NSError(domain: "devvol", code: 11, userInfo: [NSLocalizedDescriptionKey: "Channel \(channel) volume not settable"]) }
 
   var v = scalar
-  var size = UInt32(MemoryLayout<Float32>.size)
+  let size = UInt32(MemoryLayout<Float32>.size)
   let s = AudioObjectSetPropertyData(AudioObjectID(dev), &addr, 0, nil, size, &v)
   if s != noErr { throw NSError(domain: "devvol", code: 12, userInfo: [NSLocalizedDescriptionKey: "Failed to set channel \(channel) volume: \(formatOSStatus(s))"]) }
 }
@@ -351,7 +345,7 @@ func setGroupVolume(_ groupName: String, targetPct: Int, allDevices: [AudioDevic
   let scaleFactor = maxPct > 0 ? Double(clampedTarget) / Double(maxPct) : 1.0
 
   // Set volumes for all devices
-  for (devId, devName, currentPct) in deviceVolumes {
+  for (devId, _, currentPct) in deviceVolumes {
     let newPct = Int(round(Double(currentPct) * scaleFactor))
     let finalPct = clamp(newPct, 0, 100)
 

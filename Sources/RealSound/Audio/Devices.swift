@@ -57,8 +57,10 @@ struct AudioState: Equatable {
   var speakers: [Output] { outputs.filter { !$0.aggregate && $0.available } }
 
   func connected(_ group: MultiOutput) -> [Output] {
-    group.members.compactMap {
-      guard group.active.contains($0.id), let item = output($0.id),
+    // A malformed external group must never supply duplicate keys to the volume mixer.
+    var seen = Set<String>()
+    return group.members.compactMap {
+      guard seen.insert($0.id).inserted, group.active.contains($0.id), let item = output($0.id),
             item.available, !item.aggregate else { return nil }
       return item
     }
