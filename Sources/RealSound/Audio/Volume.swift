@@ -40,7 +40,7 @@ struct VolumeControls {
   }
 }
 
-enum LevelAction {
+enum LevelAction: Equatable {
   case set(Int)
   case step(Int)
   case toggleMute

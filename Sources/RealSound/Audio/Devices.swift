@@ -81,6 +81,7 @@ struct AudioState: Equatable {
   }
 
   var volume: Int? { volumeTargets.compactMap(\.percent).max() }
+  var supportsVolumeKeys: Bool { currentGroup != nil && volume != nil }
 
   func canRemove(_ group: MultiOutput) -> Bool {
     group.id.hasPrefix(GroupDraft.prefix) && group.id != defaultUID && group.id != effectsUID

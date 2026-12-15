@@ -1,52 +1,67 @@
-import CoreGraphics
-import IOKit.hid
+import AppKit
+import IOKit.hidsystem
 
-/// Listen only for the three consumer controls. Never seize a keyboard or suppress system keys.
-final class VolumeKeys {
-  private var manager: IOHIDManager?
+enum VolumeKeyStatus: Equatable {
+  case off, needsPermission, listening
+  case failed(String)
+}
+
+protocol VolumeKeyListener: AnyObject {
+  var pressed: ((LevelAction) -> Void)? { get set }
+  var hasAccess: Bool { get }
+  func requestAccess()
+  func start() throws
+  func stop()
+}
+
+/// Apple keyboards can expose function keys that macOS translates into media keys.
+/// Observe the translated events once, without suppressing them or subscribing to typing.
+final class VolumeKeys: VolumeKeyListener {
+  private var tap: CFMachPort?
   var pressed: ((LevelAction) -> Void)?
-  var listening: Bool { manager != nil }
+  var hasAccess: Bool { CGPreflightListenEventAccess() }
 
-  func start() throws {
-    guard manager == nil else { return }
-    guard CGPreflightListenEventAccess() else {
-      throw AudioFailure("Allow RealSound in Privacy & Security → Input Monitoring, then reopen RealSound.")
-    }
-    let hid = IOHIDManagerCreate(kCFAllocatorDefault, 0)
-    let devices: [[String: Int]] = [
-      [kIOHIDDeviceUsagePageKey: kHIDPage_Consumer, kIOHIDDeviceUsageKey: kHIDUsage_Csmr_ConsumerControl],
-      [kIOHIDDeviceUsagePageKey: kHIDPage_GenericDesktop, kIOHIDDeviceUsageKey: kHIDUsage_GD_Keyboard]
-    ]
-    IOHIDManagerSetDeviceMatchingMultiple(hid, devices as CFArray)
-    let usages = [kHIDUsage_Csmr_VolumeIncrement, kHIDUsage_Csmr_VolumeDecrement, kHIDUsage_Csmr_Mute]
-    let elements = usages.map { [kIOHIDElementUsagePageKey: kHIDPage_Consumer, kIOHIDElementUsageKey: $0] }
-    IOHIDManagerSetInputValueMatchingMultiple(hid, elements as CFArray)
-    IOHIDManagerRegisterInputValueCallback(hid, { pointer, _, _, value in
-      guard let pointer, IOHIDValueGetIntegerValue(value) > 0 else { return }
-      let element = IOHIDValueGetElement(value)
-      guard IOHIDElementGetUsagePage(element) == kHIDPage_Consumer else { return }
-      let keys = Unmanaged<VolumeKeys>.fromOpaque(pointer).takeUnretainedValue()
-      switch Int(IOHIDElementGetUsage(element)) {
-      case kHIDUsage_Csmr_VolumeIncrement: keys.pressed?(.step(2))
-      case kHIDUsage_Csmr_VolumeDecrement: keys.pressed?(.step(-2))
-      case kHIDUsage_Csmr_Mute: keys.pressed?(.toggleMute)
-      default: break
-      }
-    }, Unmanaged.passUnretained(self).toOpaque())
-    manager = hid
-    IOHIDManagerScheduleWithRunLoop(hid, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
-    let status = IOHIDManagerOpen(hid, 0)
-    if status != kIOReturnSuccess {
-      stop()
-      throw AudioFailure("Couldn’t listen for volume keys (\(status)). Check Input Monitoring.")
+  func requestAccess() { _ = CGRequestListenEventAccess() }
+
+  static func action(for event: NSEvent) -> LevelAction? {
+    guard event.type == .systemDefined, event.subtype.rawValue == NX_SUBTYPE_AUX_CONTROL_BUTTONS
+    else { return nil }
+    // data1 packs the key type in the upper word, then the transition and repeat flag.
+    let data = event.data1
+    guard (data >> 8) & 0xff == NX_KEYDOWN else { return nil }
+    switch Int32((data >> 16) & 0xffff) {
+    case NX_KEYTYPE_SOUND_UP: return .step(2)
+    case NX_KEYTYPE_SOUND_DOWN: return .step(-2)
+    case NX_KEYTYPE_MUTE where data & 1 == 0: return .toggleMute
+    default: return nil
     }
   }
 
+  func start() throws {
+    guard tap == nil else { return }
+    let mask = CGEventMask(NSEvent.EventTypeMask.systemDefined.rawValue)
+    guard let port = CGEvent.tapCreate(
+      tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
+      eventsOfInterest: mask, callback: { _, type, event, pointer in
+        guard let pointer else { return Unmanaged.passUnretained(event) }
+        let keys = Unmanaged<VolumeKeys>.fromOpaque(pointer).takeUnretainedValue()
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+          if let tap = keys.tap, keys.hasAccess { CGEvent.tapEnable(tap: tap, enable: true) }
+        } else if let translated = NSEvent(cgEvent: event), let action = VolumeKeys.action(for: translated) {
+          keys.pressed?(action)
+        }
+        return Unmanaged.passUnretained(event)
+      }, userInfo: Unmanaged.passUnretained(self).toOpaque()
+    ), let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else {
+      throw AudioFailure("Couldn’t listen for volume keys. Check Input Monitoring.")
+    }
+    tap = port
+    CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+  }
+
   func stop() {
-    guard let manager else { return }
-    IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
-    IOHIDManagerClose(manager, 0)
-    self.manager = nil
+    if let tap { CFMachPortInvalidate(tap) }
+    tap = nil
   }
 
   deinit { stop() }

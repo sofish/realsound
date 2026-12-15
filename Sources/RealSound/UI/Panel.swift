@@ -32,6 +32,27 @@ struct Panel: View {
         } else {
           Dashboard(mixer: mixer)
         }
+        switch mixer.keyStatus {
+        case .needsPermission:
+          VStack(alignment: .leading, spacing: 4) {
+            HStack {
+              Text("Volume keys need Input Monitoring.")
+              Spacer()
+              Button("Open Settings…") { mixer.openInputMonitoring() }
+            }
+            Text("Already on? Remove RealSound from the list and add it again.")
+              .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          }
+          .font(.callout)
+        case .failed(let reason):
+          HStack {
+            Text(reason).fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button("Retry") { mixer.enableKeys(true) }
+          }
+          .font(.callout)
+        case .off, .listening: EmptyView()
+        }
       }
       if let message = mixer.message {
         HStack(alignment: .top, spacing: 8) {
@@ -47,6 +68,11 @@ struct Panel: View {
         Button("Audio MIDI Setup", systemImage: "arrow.up.forward.app") { mixer.openSetup() }
           .buttonStyle(.plain)
         Spacer()
+        if mixer.keyStatus == .off, mixer.state.supportsVolumeKeys {
+          Button("Enable volume keys…", systemImage: "keyboard") { mixer.enableKeys(true) }
+            .buttonStyle(.plain).foregroundStyle(.tint)
+            .help("Use volume up, volume down and mute with multi-output devices. Requires Input Monitoring.")
+        }
         if mixer.busy { ProgressView().controlSize(.small) }
         Button("Refresh", systemImage: "arrow.clockwise") { mixer.refresh() }
           .labelStyle(.iconOnly).buttonStyle(.plain).help("Refresh devices")

@@ -39,7 +39,11 @@ final class PanelTests: XCTestCase {
     let directory = URL(fileURLWithPath: try XCTUnwrap(path))
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     _ = NSApplication.shared
-    let mixer = Mixer()
+    let suite = "RealSoundPreviews.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let keys = FakeVolumeKeys()
+    let mixer = Mixer(keys: keys, defaults: defaults)
     for _ in 0..<40 where mixer.loading { try await Task.sleep(for: .milliseconds(50)) }
     XCTAssertFalse(mixer.loading)
     let panel = Panel(mixer: mixer).background(Color(nsColor: .windowBackgroundColor))
@@ -61,6 +65,12 @@ final class PanelTests: XCTestCase {
     }
     try await snapshot("02-output")
     try await snapshot("03-dark", dark: true)
+    mixer.enableKeys(true)
+    try await snapshot("keys-permission")
+    keys.hasAccess = true
+    mixer.refresh()
+    try await snapshot("keys-listening")
+    mixer.enableKeys(false)
     var new = GroupDraft()
     new.name = "Studio"
     for item in mixer.state.speakers.filter({ !$0.virtual }).prefix(2) { new.toggle(item.id) }

@@ -240,9 +240,13 @@ final class RoutingTests: XCTestCase {
     try routing.save(group, activate: true)
     XCTAssertEqual(backend.state.volume, 30)
     XCTAssertEqual(backend.state.volumeTargets, [left])
+    XCTAssertTrue(backend.state.supportsVolumeKeys)
+    backend.state.groups[0].active.remove(left.id)
+    XCTAssertFalse(backend.state.supportsVolumeKeys)
     try routing.select(right.id)
     XCTAssertNil(backend.state.currentGroup)
     XCTAssertEqual(backend.state.volume, 60)
+    XCTAssertFalse(backend.state.supportsVolumeKeys)
   }
 
   func testRelativeMixMuteRestoreAndClamp() throws {

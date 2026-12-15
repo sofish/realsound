@@ -19,7 +19,8 @@ final class Mixer: ObservableObject {
   @Published var message: String?
   @Published var editor: EditingSession?
   @Published var removing: MultiOutput?
-  @Published private(set) var keysEnabled = UserDefaults.standard.bool(forKey: "volumeKeys")
+  @Published private(set) var keyStatus: VolumeKeyStatus = .off
+  var keysEnabled: Bool { keyStatus != .off }
   @Published private(set) var login = SMAppService.mainApp.status
   private lazy var audio = AudioEngine { [weak self] snapshot, error in
     guard let self else { return }
@@ -27,21 +28,26 @@ final class Mixer: ObservableObject {
     if let snapshot, snapshot != state { state = snapshot }
     if let error { message = error.localizedDescription }
   }
-  private let keys = VolumeKeys()
+  private let keys: VolumeKeyListener
+  private let defaults: UserDefaults
+  private var permissionCheck: Task<Void, Never>?
   private var volumePending: Command?
   private var writing = false
 
-  init() {
+  init(keys: VolumeKeyListener = VolumeKeys(), defaults: UserDefaults = .standard) {
+    self.keys = keys
+    self.defaults = defaults
     keys.pressed = { [weak self] action in
-      guard let self, state.currentGroup != nil, state.volume != nil else { return }
+      guard let self, keyStatus == .listening, state.supportsVolumeKeys else { return }
       level(action)
     }
-    if keysEnabled { enableKeys(true, request: false) }
+    if defaults.bool(forKey: "volumeKeys") { startKeys() }
     audio.start()
   }
 
   func refresh() {
     login = SMAppService.mainApp.status
+    if keyStatus == .needsPermission || keyStatus == .listening { startKeys() }
     audio.perform(.refresh)
   }
 
@@ -92,16 +98,55 @@ final class Mixer: ObservableObject {
     }
   }
 
-  func enableKeys(_ enabled: Bool, request: Bool = true) {
-    if enabled {
-      if request && !CGPreflightListenEventAccess() { _ = CGRequestListenEventAccess() }
-      do { try keys.start() }
-      catch { message = error.localizedDescription }
-    } else {
+  func enableKeys(_ enabled: Bool) {
+    // macOS may relaunch the app during approval. Save the choice before requesting access.
+    defaults.set(enabled, forKey: "volumeKeys")
+    permissionCheck?.cancel()
+    guard enabled else {
       keys.stop()
+      keyStatus = .off
+      return
     }
-    keysEnabled = keys.listening
-    UserDefaults.standard.set(keysEnabled, forKey: "volumeKeys")
+    if !keys.hasAccess { keys.requestAccess() }
+    startKeys()
+    if keyStatus == .needsPermission { awaitKeyPermission() }
+  }
+
+  // Opening Settings dismisses the panel and stops its refresh loop. Give the user
+  // time to approve, then fall back to checking when they next open the panel.
+  private func awaitKeyPermission() {
+    permissionCheck?.cancel()
+    permissionCheck = Task { [weak self] in
+      for _ in 0..<60 {
+        do { try await Task.sleep(for: .seconds(1)) } catch { return }
+        guard let self, keyStatus == .needsPermission else { return }
+        startKeys()
+      }
+    }
+  }
+
+  private func startKeys() {
+    guard keys.hasAccess else {
+      if keyStatus == .listening { keys.stop() }
+      if keyStatus != .needsPermission { keyStatus = .needsPermission }
+      return
+    }
+    guard keyStatus != .listening else { return }
+    do {
+      try keys.start()
+      keyStatus = .listening
+    } catch {
+      keyStatus = .failed(error.localizedDescription)
+    }
+  }
+
+  func openInputMonitoring() {
+    guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"),
+          NSWorkspace.shared.open(url) else {
+      message = "Allow RealSound in System Settings → Privacy & Security → Input Monitoring."
+      return
+    }
+    awaitKeyPermission()
   }
 
   func toggleLogin() {

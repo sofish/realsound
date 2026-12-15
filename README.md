@@ -19,13 +19,15 @@ The [latest release](https://github.com/sofish/realsound/releases/latest) includ
 
 **Volume** uses the loudest adjustable physical member as the reference and preserves the relative levels of quieter speakers. Virtual outputs such as BlackHole have independent sliders. Hardware-only outputs require their own controls and may still be audible when adjustable speakers are muted. The menu bar omits the percentage when there is no adjustable output.
 
-**Volume keys** are opt-in under the ellipsis menu and require Input Monitoring. Only the current multi-output device receives key adjustments. A single output uses normal macOS behavior. Other functions work without Input Monitoring. Open at Login is optional.
+**Volume keys** are opt-in. With an adjustable multi-output device selected, click **Enable volume keys…** or choose **… → Volume keys for multi-output**. Allow RealSound in **System Settings → Privacy & Security → Input Monitoring**, then reopen the panel. If macOS asks you to quit and reopen RealSound, do so. RealSound remembers your choice while access is pending. A single output still uses normal macOS behavior.
+
+If Input Monitoring already shows RealSound enabled after an upgrade but the panel still asks for permission, remove the old RealSound entry with **−** and use **+** to add the copy in **Applications**. Other functions work without Input Monitoring. Open at Login is optional.
 
 RealSound changes the default media output only. Alert sounds, input devices and apps with explicit audio routes have independent settings. Online status means Core Audio reports an active member. It cannot verify an amplifier, speaker mute switch or acoustic alignment. [Clock synchronization and drift correction](https://support.apple.com/guide/audio-midi-setup/ams094c7edb4/mac) cannot eliminate every device's playback latency.
 
 ## Privacy
 
-RealSound runs locally. It reads audio device settings through Core Audio and generates the test chime on your Mac. It has no analytics or network client and does not record microphone or system audio. If you enable volume keys, the listener filters for volume up, volume down and mute. You can turn it off in the menu.
+RealSound runs locally. It reads audio device settings through Core Audio and generates the test chime on your Mac. It has no analytics or network client and does not record microphone or system audio. If you enable volume keys, a listen-only event tap filters macOS system events for volume up, volume down and mute. It does not subscribe to ordinary keystrokes or block key presses. You can turn it off in the menu.
 
 ## Architecture
 
